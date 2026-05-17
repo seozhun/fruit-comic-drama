@@ -1,0 +1,672 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>水果漫剧 - 视频生成器</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body {
+    background: #0a0a0f;
+    color: #fff;
+    font-family: 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    min-height: 100vh;
+    padding: 20px;
+  }
+  h1 {
+    font-size: 24px;
+    margin: 20px 0 10px;
+    background: linear-gradient(135deg, #ff4757, #ffa502, #2ed573);
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+    background-clip: text;
+  }
+  .subtitle { color: #888; font-size: 14px; margin-bottom: 20px; }
+  .controls {
+    display: flex;
+    gap: 12px;
+    flex-wrap: wrap;
+    justify-content: center;
+    margin-bottom: 20px;
+  }
+  .controls select, .controls button {
+    padding: 10px 20px;
+    border: none;
+    border-radius: 8px;
+    font-size: 14px;
+    cursor: pointer;
+    background: #1a1a2e;
+    color: #fff;
+    transition: all 0.3s;
+  }
+  .controls select { min-width: 120px; }
+  .controls button:hover { transform: translateY(-2px); }
+  .btn-primary { background: linear-gradient(135deg, #ff4757, #ff6b81) !important; font-weight: bold; }
+  .btn-primary:disabled { opacity: 0.5; cursor: not-allowed; transform: none !important; }
+  .btn-secondary { background: linear-gradient(135deg, #2ed573, #7bed9f) !important; color: #000 !important; font-weight: bold; }
+  .preview-container {
+    position: relative;
+    width: 360px;
+    height: 640px;
+    background: #111;
+    border-radius: 16px;
+    overflow: hidden;
+    box-shadow: 0 0 40px rgba(255,71,87,0.2);
+    border: 2px solid #1a1a2e;
+  }
+  #previewCanvas {
+    width: 100%;
+    height: 100%;
+    display: block;
+  }
+  .status-bar {
+    width: 360px;
+    margin-top: 12px;
+    padding: 10px 16px;
+    background: #1a1a2e;
+    border-radius: 8px;
+    font-size: 13px;
+    color: #aaa;
+    text-align: center;
+    min-height: 40px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .progress-bar {
+    width: 360px;
+    height: 4px;
+    background: #1a1a2e;
+    border-radius: 2px;
+    margin-top: 8px;
+    overflow: hidden;
+  }
+  .progress-fill {
+    height: 100%;
+    width: 0%;
+    background: linear-gradient(90deg, #ff4757, #ffa502);
+    border-radius: 2px;
+    transition: width 0.3s;
+  }
+  .download-link {
+    display: none;
+    margin-top: 12px;
+    padding: 12px 24px;
+    background: linear-gradient(135deg, #ffa502, #ff6348);
+    color: #fff;
+    text-decoration: none;
+    border-radius: 8px;
+    font-weight: bold;
+    animation: pulse 1.5s infinite;
+  }
+  @keyframes pulse {
+    0%, 100% { box-shadow: 0 0 0 0 rgba(255,165,2,0.4); }
+    50% { box-shadow: 0 0 0 12px rgba(255,165,2,0); }
+  }
+  .episode-info {
+    width: 360px;
+    margin-top: 10px;
+    padding: 10px 16px;
+    background: #1a1a2e;
+    border-radius: 8px;
+    font-size: 12px;
+    color: #888;
+    line-height: 1.6;
+  }
+  .episode-info strong { color: #ffa502; }
+  @media (max-width: 420px) {
+    .preview-container, .status-bar, .progress-bar, .episode-info { width: 100%; }
+    .preview-container { height: calc(100vw * 1.777); }
+  }
+</style>
+</head>
+<body>
+
+<h1>🍎 水果漫剧 · 视频生成器</h1>
+<p class="subtitle">《错位的果实》第一季 — 在浏览器中直接生成视频</p>
+
+<div class="controls">
+  <select id="episodeSelect">
+    <option value="1">EP01 - 豪门来认亲</option>
+    <option value="2">EP02 - 两个世界</option>
+    <option value="3">EP03 - 养母之死</option>
+    <option value="4">EP04 - 谁是凶手</option>
+    <option value="5">EP05 - 榴莲的逃亡</option>
+    <option value="6">EP06 - 荔枝管家的秘密</option>
+    <option value="7">EP07 - 西瓜将军登场</option>
+    <option value="8">EP08 - 母女之战</option>
+    <option value="9">EP09 - 战争前夜</option>
+    <option value="10">EP10 - 谁是赢家</option>
+  </select>
+  <button class="btn-primary" id="generateBtn" onclick="generateVideo()">🎬 生成视频</button>
+  <button class="btn-secondary" id="previewBtn" onclick="previewEpisode()">👁️ 预览</button>
+</div>
+
+<div class="preview-container">
+  <canvas id="previewCanvas" width="720" height="1280"></canvas>
+</div>
+
+<div class="status-bar" id="statusBar">选择剧集，点击「预览」或「生成视频」</div>
+<div class="progress-bar"><div class="progress-fill" id="progressFill"></div></div>
+<a class="download-link" id="downloadLink">⬇️ 下载视频 (WebM)</a>
+<div class="episode-info" id="episodeInfo"></div>
+
+<script>
+const canvas = document.getElementById('previewCanvas');
+const ctx = canvas.getContext('2d');
+const W = 720, H = 1280;
+
+let mediaRecorder = null;
+let recordedChunks = [];
+let isRecording = false;
+
+const COLORS = {
+  bg: '#0a0a0f',
+  card: '#1a1a2e',
+  text: '#ffffff',
+  muted: '#888888',
+  accent: '#ffa502',
+  red: '#ff4757',
+  green: '#2ed573',
+  orange: '#ffa502',
+  purple: '#a855f7',
+  blue: '#3b82f6',
+  pink: '#ff6b81',
+  teal: '#14b8a6',
+};
+
+const FRUIT_EMOJI = {
+  '草莓': '🍓', '榴莲': '🫒', '橙子': '🍊', '蓝莓': '🫐',
+  '荔枝': '🍇', '山竹': '🟣', '西瓜': '🍉', '火龙果': '🐉',
+  'default': '🍎'
+};
+
+const SCENE_BG = {
+  '浆果部落': { top: '#1a0a2e', bottom: '#0a0a1a' },
+  '庄园': { top: '#1a0f00', bottom: '#0a0500' },
+  '荒野': { top: '#0a1a0a', bottom: '#050f05' },
+  '北境': { top: '#0a1a2e', bottom: '#000a1a' },
+  '战场': { top: '#2e0a0a', bottom: '#1a0000' },
+  'default': { top: '#0a0a0f', bottom: '#0a0a0f' }
+};
+
+const SPEAKER_COLORS = {
+  '草莓': '#ff4757', '榴莲': '#a855f7', '橙子太太': '#ffa502',
+  '蓝莓': '#3b82f6', '荔枝': '#14b8a6', '山竹': '#8b5cf6',
+  '西瓜将军': '#2ed573', '火龙果将军': '#ef4444', 'default': '#ffffff'
+};
+
+const episodeData = [
+  null,
+  { title: '豪门来认亲', scenes: [
+    { location: '浆果部落', bgm: '忧伤的小调', lines: [
+      { type: 'narration', text: '鲜果大陆·浆果部落。破旧木屋里，草莓正在照顾病重的养母蓝莓。' },
+      { type: 'dialogue', speaker: '草莓', text: '妈，我去采点晨露给你补补糖分。' },
+      { type: 'dialogue', speaker: '蓝莓', text: '别走...让我多看看你...' },
+      { type: 'action', text: '一辆镶满金箔的椰子马车停在门口。橙子太太走下车。' },
+      { type: 'dialogue', speaker: '橙子太太', text: '20年前有人调包了两个女婴。你——才是我的亲生女儿。' },
+      { type: 'action', text: '糖度检测仪闪烁：18...22...26...28！' },
+      { type: 'dialogue', speaker: '橙子太太', text: '28.5！这是贵族血脉！' },
+      { type: 'dialogue', speaker: '蓝莓', text: '草莓...对不起...我不是你的亲生母亲...' },
+      { type: 'shot', text: '窗外——榴莲躲在墙角，指甲深深掐进掌心。' },
+      { type: 'dialogue', speaker: '榴莲', text: '她回来了...我装了20年的千金小姐...全完了...' },
+    ]}
+  ]},
+  { title: '两个世界', scenes: [
+    { location: '庄园', bgm: '轻快略带不安', lines: [
+      { type: 'narration', text: '草莓被接入柑橘共和国豪门，庄园金碧辉煌。' },
+      { type: 'dialogue', speaker: '草莓', text: '我真的属于这里吗？' },
+      { type: 'shot', text: '榴莲被贬为仆人，在院子里擦洗地板。' },
+      { type: 'dialogue', speaker: '榴莲', text: '你抢走了我的一切...我会让你一样一样还回来。' },
+      { type: 'narration', text: '深夜，草莓拨通了养母的通讯器。' },
+      { type: 'dialogue', speaker: '蓝莓', text: '草莓...你要小心...柑橘共和国不是表面那么简单...' },
+      { type: 'action', text: '通讯那头传来一声闷响，然后重物倒地的声音。通讯切断。' },
+      { type: 'shot', text: '蓝莓倒在地上，通讯器摔碎——一只戴手套的手捡起它。' },
+    ]}
+  ]},
+  { title: '养母之死', scenes: [
+    { location: '浆果部落', bgm: '紧张悬疑', lines: [
+      { type: 'narration', text: '草莓连夜赶回浆果部落。门虚掩着。' },
+      { type: 'action', text: '蓝莓躺在地上，脸色发黑，身体干瘪——糖度被抽干了。' },
+      { type: 'dialogue', speaker: '草莓', text: '妈——！！' },
+      { type: 'dialogue', speaker: '管家荔枝', text: '这是糖度抽取针——一种禁术武器。' },
+      { type: 'shot', text: '桌上放着一杯温热的露水和一张纸条："别回来...他们会杀了你..."' },
+      { type: 'shot', text: '庄园里，榴莲正在用力洗手，指尖带着一丝淡淡的蓝色——蓝莓的颜色。' },
+    ]}
+  ]},
+  { title: '谁是凶手', scenes: [
+    { location: '浆果部落', bgm: '低沉的大提琴', lines: [
+      { type: 'narration', text: '草莓在养母枕头下发现一本旧日记。' },
+      { type: 'action', text: '照片上，年轻的蓝莓和橙子太太并肩站在一起——她们曾经是朋友！' },
+      { type: 'dialogue', speaker: '草莓', text: '橙子太太爱过西瓜将军？那我的亲生父亲是谁？' },
+      { type: 'narration', text: '日记揭露：橙子太太怀了西瓜将军的孩子，蓝莓帮忙隐瞒。' },
+      { type: 'action', text: '最后一页："榴莲在窗外偷听...她知道太多...我必须警告草莓..."' },
+      { type: 'dialogue', speaker: '草莓', text: '是你杀了我养母！' },
+      { type: 'dialogue', speaker: '榴莲', text: '你有证据吗？你没有实锤，动不了我。' },
+    ]}
+  ]},
+  { title: '榴莲的逃亡', scenes: [
+    { location: '庄园', bgm: '紧张电子鼓点', lines: [
+      { type: 'shot', text: '本集全程榴莲视角。深夜，她从床底摸出一个暗格。' },
+      { type: 'narration', text: '榴莲卷起袖子，手臂上有一颗星形胎记——和照片里的一模一样。' },
+      { type: 'dialogue', speaker: '榴莲', text: '20年前被调包的不是草莓。是我。' },
+      { type: 'action', text: '她推开窗户，消失在夜色中。' },
+      { type: 'shot', text: '第二天，草莓推开榴莲的房门——空荡荡，床上只有一张纸条。' },
+      { type: 'dialogue', speaker: '旁白', text: '"真正的凶手，是你最信任的人。去找火龙果将军。"' },
+    ]}
+  ]},
+  { title: '荔枝管家的秘密', scenes: [
+    { location: '庄园', bgm: '低沉的弦乐', lines: [
+      { type: 'narration', text: '草莓偷偷跟着荔枝管家来到地下密室。' },
+      { type: 'dialogue', speaker: '荔枝', text: '她拿到日记了。' },
+      { type: 'dialogue', speaker: '蒙面人', text: '让她知道自己的父亲是西瓜将军就够了。' },
+      { type: 'action', text: '蒙面人摘下面罩——一张布满刀疤的脸。是山竹！' },
+      { type: 'dialogue', speaker: '山竹', text: '蓝莓当年是西瓜将军的未婚妻。你母亲横刀夺爱。蓝莓偷走你不是保护你——是报复。' },
+      { type: 'narration', text: '中局反转：蓝莓不是保护者，橙子太太不是受害者，榴莲才是真千金。' },
+    ]}
+  ]},
+  { title: '西瓜将军登场', scenes: [
+    { location: '北境', bgm: '风雪战鼓', lines: [
+      { type: 'narration', text: '榴莲逃到北境冰果联盟，寻找火龙果将军。' },
+      { type: 'dialogue', speaker: '火龙果将军', text: '20年前橙子太太生了一对双胞胎——一个是你，一个是草莓。' },
+      { type: 'dialogue', speaker: '榴莲', text: '我和草莓是亲姐妹？！' },
+      { type: 'dialogue', speaker: '火龙果将军', text: '杀蓝莓的是山竹。她下一步会杀橙子太太，然后嫁祸给草莓。' },
+      { type: 'dialogue', speaker: '榴莲', text: '我要回去救她！' },
+    ]}
+  ]},
+  { title: '母女之战', scenes: [
+    { location: '庄园', bgm: '紧张的弦乐', lines: [
+      { type: 'narration', text: '夜晚，山竹潜入庄园。' },
+      { type: 'dialogue', speaker: '山竹', text: '草莓不是你和西瓜将军的女儿——她是火龙果的女儿！' },
+      { type: 'dialogue', speaker: '草莓', text: '妈...这是真的吗？' },
+      { type: 'dialogue', speaker: '橙子太太', text: '是...你的亲生父亲是火龙果将军。我骗了所有人。' },
+      { type: 'action', text: '山竹冲向橙子太太！草莓挡在母亲面前——糖度值爆发！' },
+      { type: 'narration', text: '检测仪数值飙升：40！混血觉醒！草莓一掌震飞山竹。' },
+      { type: 'dialogue', speaker: '草莓', text: '我需要...一个人静一静。' },
+    ]}
+  ]},
+  { title: '战争前夜', scenes: [
+    { location: '荒野', bgm: '急促的节奏', lines: [
+      { type: 'narration', text: '三线平行剪辑：草莓在荒野、榴莲在归途、橙子太太在庄园。' },
+      { type: 'action', text: '草莓和榴莲在河边相遇。' },
+      { type: 'dialogue', speaker: '榴莲', text: '我们是双胞胎...亲姐妹。' },
+      { type: 'dialogue', speaker: '草莓', text: '一起回家。' },
+      { type: 'shot', text: '山竹在屋顶拉响信号弹——北境大军压境，热带舰队封锁港口。' },
+      { type: 'action', text: '字幕：战争，即将来临。' },
+    ]}
+  ]},
+  { title: '谁是赢家', scenes: [
+    { location: '战场', bgm: '宏大交响乐', lines: [
+      { type: 'narration', text: '北境军队压境，热带舰队封锁港口。柑橘共和国腹背受敌。' },
+      { type: 'dialogue', speaker: '橙子太太', text: '你们走。' },
+      { type: 'dialogue', speaker: '草莓', text: '我不走。这是我的家。' },
+      { type: 'action', text: '西瓜将军登场，揭露一切都是火龙果将军策划的阴谋。' },
+      { type: 'dialogue', speaker: '火龙果将军', text: '这场战争是我策划的。调包、追杀、战争——全都是我安排的。' },
+      { type: 'dialogue', speaker: '草莓', text: '我不杀你，但我也不会认你。' },
+      { type: 'narration', text: '草莓拉起榴莲的手，走向远方。"鲜果大陆很大——我会自己种出一个家。"' },
+      { type: 'action', text: '彩蛋：黑暗中传来一个声音——"这场棋局，还有第三个下棋的人。"' },
+    ]}
+  ]},
+];
+
+function getEpisodeData(epId) {
+  return episodeData[epId] || null;
+}
+
+function drawBackground(location) {
+  const bg = SCENE_BG[location] || SCENE_BG.default;
+  const grad = ctx.createLinearGradient(0, 0, 0, H);
+  grad.addColorStop(0, bg.top);
+  grad.addColorStop(1, bg.bottom);
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, W, H);
+
+  for (let i = 0; i < 20; i++) {
+    const x = Math.random() * W;
+    const y = Math.random() * H;
+    const r = Math.random() * 2 + 0.5;
+    ctx.beginPath();
+    ctx.arc(x, y, r, 0, Math.PI * 2);
+    ctx.fillStyle = `rgba(255,255,255,${Math.random() * 0.05})`;
+    ctx.fill();
+  }
+}
+
+function drawDialogue(line, progress) {
+  const alpha = progress;
+
+  if (line.type === 'narration') {
+    ctx.save();
+    ctx.globalAlpha = alpha;
+    ctx.fillStyle = 'rgba(0,0,0,0.6)';
+    roundRect(ctx, 40, 120, W - 80, 80, 16);
+    ctx.fill();
+    ctx.fillStyle = `rgba(255,255,255,${alpha})`;
+    ctx.font = '28px "Segoe UI", "PingFang SC", sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    wrapText(ctx, line.text, W / 2, 160, W - 120, 36, 28);
+    ctx.restore();
+    return;
+  }
+
+  if (line.type === 'action') {
+    ctx.save();
+    ctx.globalAlpha = alpha;
+    ctx.fillStyle = 'rgba(0,0,0,0.5)';
+    roundRect(ctx, 40, H - 160, W - 80, 60, 12);
+    ctx.fill();
+    ctx.fillStyle = `rgba(255,255,255,${alpha})`;
+    ctx.font = '26px "Segoe UI", "PingFang SC", sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    const lines = line.text.split('');
+    wrapText(ctx, line.text, W / 2, H - 130, W - 120, 34, 26);
+    ctx.restore();
+    return;
+  }
+
+  if (line.type === 'shot') {
+    ctx.save();
+    ctx.globalAlpha = alpha;
+    ctx.shadowColor = '#ffa502';
+    ctx.shadowBlur = 20;
+    ctx.fillStyle = `rgba(0,0,0,0.6)`;
+    roundRect(ctx, 40, H - 140, W - 80, 50, 12);
+    ctx.fill();
+    ctx.shadowBlur = 0;
+    ctx.fillStyle = '#ffa502';
+    ctx.font = 'bold 30px "Segoe UI", "PingFang SC", sans-serif';
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('📸 镜头', 60, H - 115);
+    ctx.restore();
+    return;
+  }
+
+  const spColor = SPEAKER_COLORS[line.speaker] || SPEAKER_COLORS.default;
+  const emoji = FRUIT_EMOJI[line.speaker] || FRUIT_EMOJI.default;
+
+  ctx.save();
+  ctx.globalAlpha = alpha;
+
+  ctx.fillStyle = 'rgba(0,0,0,0.7)';
+  roundRect(ctx, 20, H - 300, W - 40, 280, 20);
+  ctx.fill();
+
+  const barGrad = ctx.createLinearGradient(0, H - 300, 0, H - 280);
+  barGrad.addColorStop(0, spColor);
+  barGrad.addColorStop(1, spColor + '66');
+  ctx.fillStyle = barGrad;
+  roundRect(ctx, 20, H - 300, W - 40, 20, { tl: 20, tr: 20, bl: 0, br: 0 });
+  ctx.fill();
+
+  ctx.font = '40px sans-serif';
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'top';
+  ctx.fillText(emoji, 40, H - 270);
+
+  ctx.fillStyle = spColor;
+  ctx.font = 'bold 32px "Segoe UI", "PingFang SC", sans-serif';
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'top';
+  ctx.fillText(line.speaker, 95, H - 268);
+
+  ctx.fillStyle = `rgba(255,255,255,${alpha})`;
+  ctx.font = '30px "Segoe UI", "PingFang SC", sans-serif';
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'top';
+  wrapText(ctx, line.text, 40, H - 210, W - 80, 44, 30);
+
+  ctx.restore();
+}
+
+function drawEpisodeInfo(title, sceneIdx, totalScenes, location) {
+  ctx.save();
+  ctx.fillStyle = 'rgba(0,0,0,0.4)';
+  roundRect(ctx, 20, 20, 240, 48, 24);
+  ctx.fill();
+
+  ctx.fillStyle = '#ffa502';
+  ctx.font = 'bold 22px "Segoe UI", "PingFang SC", sans-serif';
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(`EP${document.getElementById('episodeSelect').value.padStart(2,'0')} · ${location}`, 40, 44);
+
+  const progress = `${sceneIdx + 1}/${totalScenes}`;
+  ctx.fillStyle = '#888';
+  ctx.font = '18px "Segoe UI", sans-serif';
+  ctx.textAlign = 'right';
+  ctx.fillText(progress, W - 40, 44);
+  ctx.restore();
+}
+
+function roundRect(ctx, x, y, w, h, r) {
+  if (typeof r === 'object') {
+    ctx.beginPath();
+    ctx.moveTo(x + r.tl, y);
+    ctx.lineTo(x + w - r.tr, y);
+    ctx.quadraticCurveTo(x + w, y, x + w, y + r.tr);
+    ctx.lineTo(x + w, y + h - r.br);
+    ctx.quadraticCurveTo(x + w, y + h, x + w - r.br, y + h);
+    ctx.lineTo(x + r.bl, y + h);
+    ctx.quadraticCurveTo(x, y + h, x, y + h - r.bl);
+    ctx.lineTo(x, y + r.tl);
+    ctx.quadraticCurveTo(x, y, x + r.tl, y);
+    ctx.closePath();
+    return;
+  }
+  ctx.beginPath();
+  ctx.moveTo(x + r, y);
+  ctx.lineTo(x + w - r, y);
+  ctx.quadraticCurveTo(x + w, y, x + w, y + r);
+  ctx.lineTo(x + w, y + h - r);
+  ctx.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
+  ctx.lineTo(x + r, y + h);
+  ctx.quadraticCurveTo(x, y + h, x, y + h - r);
+  ctx.lineTo(x, y + r);
+  ctx.quadraticCurveTo(x, y, x + r, y);
+  ctx.closePath();
+}
+
+function wrapText(ctx, text, x, y, maxWidth, lineHeight, fontSize) {
+  const chars = text.split('');
+  let line = '';
+  let lineY = y;
+  for (const char of chars) {
+    const testLine = line + char;
+    const metrics = ctx.measureText(testLine);
+    if (metrics.width > maxWidth && line !== '') {
+      ctx.fillText(line, x, lineY);
+      line = char;
+      lineY += lineHeight;
+    } else {
+      line = testLine;
+    }
+  }
+  ctx.fillText(line, x, lineY);
+}
+
+function setStatus(msg, isError = false) {
+  const el = document.getElementById('statusBar');
+  el.textContent = msg;
+  el.style.color = isError ? '#ff4757' : '#aaa';
+}
+
+function setProgress(pct) {
+  document.getElementById('progressFill').style.width = pct + '%';
+}
+
+async function renderEpisode(epId, onProgress) {
+  const data = getEpisodeData(epId);
+  if (!data) {
+    setStatus('⚠️ 该集数据不可用', true);
+    return null;
+  }
+
+  const totalScenes = data.scenes.reduce((sum, s) => sum + s.lines.length, 0);
+  let sceneIdx = 0;
+
+  for (const scene of data.scenes) {
+    for (let li = 0; li < scene.lines.length; li++) {
+      const line = scene.lines[li];
+
+      ctx.clearRect(0, 0, W, H);
+      drawBackground(scene.location);
+      drawEpisodeInfo(data.title, sceneIdx, data.scenes.length, scene.location);
+      drawDialogue(line, 1.0);
+
+      sceneIdx++;
+      const pct = (sceneIdx / totalScenes) * 100;
+      if (onProgress) onProgress(pct, `${sceneIdx}/${totalScenes} 场景`);
+    }
+  }
+  return totalScenes;
+}
+
+async function previewEpisode() {
+  const epId = parseInt(document.getElementById('episodeSelect').value);
+  setStatus('👁️ 正在渲染预览...');
+  await renderEpisode(epId, (pct, msg) => {
+    setProgress(pct);
+    setStatus(`👁️ 预览中 ${msg}`);
+  });
+  setStatus('✅ 预览完成');
+  setProgress(100);
+  setTimeout(() => setProgress(0), 1500);
+  document.getElementById('episodeInfo').innerHTML =
+    `<strong>提示：</strong>点击「生成视频」可导出为WebM视频文件，直接拖入剪映/PR使用`;
+}
+
+async function generateVideo() {
+  const epId = parseInt(document.getElementById('episodeSelect').value);
+  const genBtn = document.getElementById('generateBtn');
+  const previewBtn = document.getElementById('previewBtn');
+  const downloadLink = document.getElementById('downloadLink');
+
+  genBtn.disabled = true;
+  previewBtn.disabled = true;
+  downloadLink.style.display = 'none';
+
+  recordedChunks = [];
+
+  try {
+    const stream = canvas.captureStream(24);
+    const mimeTypes = ['video/webm;codecs=vp9', 'video/webm;codecs=vp8', 'video/webm'];
+    let mimeType = mimeTypes.find(mt => MediaRecorder.isTypeSupported(mt)) || 'video/webm';
+
+    mediaRecorder = new MediaRecorder(stream, { mimeType });
+    mediaRecorder.ondataavailable = (e) => {
+      if (e.data.size > 0) recordedChunks.push(e.data);
+    };
+    mediaRecorder.onstop = () => {
+      const blob = new Blob(recordedChunks, { type: mimeType });
+      const url = URL.createObjectURL(blob);
+      downloadLink.href = url;
+      downloadLink.download = `水果漫剧_EP${String(epId).padStart(2,'0')}.webm`;
+      downloadLink.style.display = 'block';
+      genBtn.disabled = false;
+      previewBtn.disabled = false;
+      setStatus(`✅ 视频生成完成！大小：${(blob.size / 1024 / 1024).toFixed(1)}MB`);
+      setProgress(100);
+    };
+
+    mediaRecorder.start(100);
+
+    const data = getEpisodeData(epId);
+    if (!data) {
+      mediaRecorder.stop();
+      setStatus('⚠️ 该集数据尚未录入', true);
+      genBtn.disabled = false;
+      previewBtn.disabled = false;
+      return;
+    }
+
+    const totalScenes = data.scenes.reduce((sum, s) => sum + s.lines.length, 0);
+    let sceneIdx = 0;
+
+    for (const scene of data.scenes) {
+      for (let li = 0; li < scene.lines.length; li++) {
+        const line = scene.lines[li];
+        const framesPerLine = 48;
+
+        for (let f = 0; f < framesPerLine; f++) {
+          const progress = Math.min(1, f / 12);
+
+          ctx.clearRect(0, 0, W, H);
+          drawBackground(scene.location);
+          drawEpisodeInfo(data.title, sceneIdx, data.scenes.length, scene.location);
+          drawDialogue(line, Math.min(1, progress * 1.5));
+
+          if (f === 0) {
+            await sleep(1);
+          }
+        }
+
+        sceneIdx++;
+        const pct = (sceneIdx / totalScenes) * 100;
+        setProgress(pct);
+        setStatus(`🎬 生成中 ${sceneIdx}/${totalScenes} · ${line.speaker || ''}${line.text.slice(0, 10)}...`);
+      }
+    }
+
+    const endFrames = 12;
+    for (let f = 0; f < endFrames; f++) {
+      ctx.clearRect(0, 0, W, H);
+      drawBackground(data.scenes[data.scenes.length - 1].location);
+      ctx.fillStyle = 'rgba(0,0,0,0.5)';
+      ctx.fillRect(0, 0, W, H);
+      ctx.fillStyle = '#ffa502';
+      ctx.font = 'bold 48px "Segoe UI", "PingFang SC", sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(`EP${String(epId).padStart(2,'0')} · 完`, W / 2, H / 2 - 40);
+      ctx.fillStyle = '#888';
+      ctx.font = '28px "Segoe UI", "PingFang SC", sans-serif';
+      ctx.fillText('敬请期待下一集', W / 2, H / 2 + 40);
+    }
+
+    await sleep(50);
+    mediaRecorder.stop();
+
+  } catch (err) {
+    setStatus('❌ 生成失败: ' + err.message, true);
+    genBtn.disabled = false;
+    previewBtn.disabled = false;
+  }
+}
+
+function sleep(ms) {
+  return new Promise(resolve => setTimeout(resolve, ms));
+}
+
+document.getElementById('episodeSelect').addEventListener('change', () => {
+  document.getElementById('downloadLink').style.display = 'none';
+  setStatus('选择剧集，点击「预览」或「生成视频」');
+  setProgress(0);
+  ctx.clearRect(0, 0, W, H);
+  drawBackground('default');
+  ctx.fillStyle = '#555';
+  ctx.font = '36px "Segoe UI", "PingFang SC", sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText('🍎 错位的果实', W/2, H/2 - 30);
+  ctx.font = '24px "Segoe UI", "PingFang SC", sans-serif';
+  ctx.fillText('选择剧集开始预览', W/2, H/2 + 40);
+});
+
+ctx.clearRect(0, 0, W, H);
+drawBackground('default');
+ctx.fillStyle = '#555';
+ctx.font = '36px "Segoe UI", "PingFang SC", sans-serif';
+ctx.textAlign = 'center';
+ctx.textBaseline = 'middle';
+ctx.fillText('🍎 错位的果实', W/2, H/2 - 30);
+ctx.font = '24px "Segoe UI", "PingFang SC", sans-serif';
+ctx.fillText('选择剧集开始预览', W/2, H/2 + 40);
+</script>
+</body>
+</html>
